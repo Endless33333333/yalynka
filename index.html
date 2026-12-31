@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>З Новим роком</title>
-<meta name="claude:search" content="Новорічна листівка: тривимірна ялинка, складена з літер «з новим роком», світиться малиновим, рожевим і білим на чорному тлі. Ялинка виростає, обертається, а потім вітер здуває її літери, як сніг. Її можна крутити пальцем або мишкою. ASCII art Christmas tree, New Year greeting card, 3D text animation.">
+<meta name="claude:search" content="Новорічна листівка: тривимірна ялинка, складена з літер «з новим роком», світиться малиновим, рожевим і білим на чорному тлі. Ялинка виростає, обертається, а від подвійного кліку її літери осипаються, як сніг. Її можна крутити пальцем або мишкою. ASCII art Christmas tree, New Year greeting card, 3D text animation.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#000000">
 <meta property="og:type" content="website">
@@ -107,10 +107,12 @@
 /* ═════════════ Налаштування ═════════════ */
 
 // Напис: з посилання (так бот передає особисте вітання) або той, що в <h1>
-const TITLE = wordsFromLink() || document.getElementById('title').textContent.trim();
+const LINK  = wordsFromLink();
+const TITLE = LINK.words || document.getElementById('title').textContent.trim();
 const WORD  = TITLE.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '*') + '*';   // «з*новим*роком*»
-const BLOW  = 14;       // на якій секунді вітер здуває ялинку
-const CYCLE = 18;       // довжина всього циклу, с
+const LOVE  = LINK.love || 'love' in document.documentElement.dataset ? 'i love you' : '';   // фраза на другій ялинці
+const PHRASE = LOVE && `*${LOVE.replace(/ /g, '*')}*`;          // «*i*love*you*»: так само, як решта слів
+const REGROW = 4;       // через скільки секунд після вітру ялинка виростає знову
 const SPIN  = 0.45;     // швидкість обертання, рад/с
 const FLAKES = 90;      // скільки сніжинок падає
 
@@ -118,8 +120,9 @@ function wordsFromLink() {
   try {
     const q = new URLSearchParams(location.search), code = q.get('tgWebAppStartParam') || q.get('v') || '';
     const bytes = Uint8Array.from(atob(code.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
-    return [...new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/\s+/g, ' ').trim()].slice(0, 60).join('');
-  } catch { return ''; }
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes), love = text[0] === '\x01';   // так бот позначає другу ялинку
+    return { love, words: [...text.slice(+love).replace(/\s+/g, ' ').trim()].slice(0, 60).join('') };
+  } catch { return { love: false, words: '' }; }
 }
 
 /* ═════════════ Telegram ═════════════ */
@@ -141,7 +144,7 @@ for (const [event, data] of [
 const CODE = `import math
 from screen import Screen, mix, back, rotate, along
 
-WORD = "${WORD}"
+WORD = "${WORD}"${LOVE && `; LOVE = "${LOVE}"`}
 TIERS = [(9, .47), (8, .39), (7, .33), (7, .26), (6, .20), (5, .14)]
 
 def branch(tier, i, u, v, grow):
@@ -182,16 +185,17 @@ def dissolve(screen, t):
 def main():
     screen = Screen(title="${TITLE}")
     while screen.open:
-        t = screen.time % ${CYCLE}
-        render(screen, t) if t < ${BLOW} else dissolve(screen, t)
+        t = screen.time
+        dissolve(screen, t) if screen.double_click else render(screen, t)
         screen.flip(fps=60)
 
 main()`;
 
 // Коли який рядок підсвічений: [секунда, номер рядка]
-const CUES = [[0, 47], [.5, 7], [3.2, 13], [3.6, 15], [5.4, 18], [5.8, 20], [BLOW - .2, 33], [BLOW, 35], [BLOW + 1.9, 40], [BLOW + 2.1, 42], [CYCLE, 47]];
+const CUES = [[0, 47], [.5, 7], [3.2, 13], [3.6, 15], [5.4, 18], [5.8, 20], [13.8, 33], [14, 35], [15.9, 40], [16.1, 42], [18, 47]];
 
 const $ = id => document.getElementById(id);
+if (LOVE) { document.querySelector('#code span').textContent = 'yalynka1.py — main()'; $('show').textContent = 'yalynka1.py'; }
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 const paint = src => src.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(
@@ -441,6 +445,7 @@ uniform sampler2D uCells;
 uniform ivec2 uGrid; uniform vec2 uCell, uOrigin, uScreen, uAtlas;
 uniform int uMode, uLen, uWord[64], uSigns[10];
 uniform float uGone, uClock, uGust;
+uniform ivec2 uSpot; uniform int uPhrase[12], uPhraseLen;   // друга ялинка: де фраза і її літери
 out vec2 vUV; out vec3 vC;
 
 float rnd(float n) { return fract(sin(n * 12.9898 + 4.137) * 43758.5453); }
@@ -463,6 +468,8 @@ void main() {
     if (glyph == uSigns[0] && lum < .55) glyph = uSigns[1];               // * у світлі, : у тіні
     if (lum < .10) glyph = uSigns[2 + int(r1 * 2.)];                      // . , у глибокій тіні
     if (rnd(id + floor(uClock * 5. + r2 * 5.) * 3.1) > .994) glyph = uSigns[4 + int(r3 * 5.)];
+    int k1 = cell.x - uSpot.x;                                            // фраза: такі самі літери, лише слова інші
+    if (cell.y == uSpot.y && k1 >= 0 && k1 < uPhraseLen) glyph = uPhrase[k1];
 
     pos = uOrigin + (vec2(cell) + .5) * uCell;
     color = min(color * 1.06 + .015, 1.);
@@ -539,7 +546,7 @@ void main() {
 /* ═════════════ Малювання ═════════════ */
 
 const canvas = $('stage');
-canvas.setAttribute('aria-label', `Ялинка, складена з літер «${TITLE}», світиться рожевим і білим`);
+canvas.setAttribute('aria-label', `Ялинка, складена з літер «${TITLE}», світиться рожевим і білим${LOVE && `. На гілках напис «${LOVE}»`}`);
 let gl, P, buf, tex, view;            // контекст, програми, буфери, текстури, розміри
 let quality = 3;                      // найбільша щільність пікселів; падає на слабких телефонах
 
@@ -639,9 +646,9 @@ function layout() {
 }
 
 // Аркуш літер потрібного розміру
-let word, signs;
+let word, signs, hidden = [];
 function atlas(cw, ch) {
-  const SIGNS = [...'*:.,~=+;-·'], set = [...new Set([...SIGNS, ...WORD])];
+  const SIGNS = [...'*:.,~=+;-·'], set = [...new Set([...SIGNS, ...WORD, ...PHRASE])];
   const c = document.createElement('canvas'), w = cw + 4, h = ch + 4;
   c.width = 16 * w; c.height = Math.ceil(set.length / 16) * h;
   const x = c.getContext('2d');
@@ -660,6 +667,7 @@ function atlas(cw, ch) {
   for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR);
   for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
   tex.font = { t, w: c.width, h: c.height };
+  hidden = [...PHRASE].map(g => set.indexOf(g));
   word = [...WORD].slice(0, 64).map(g => set.indexOf(g));
   signs = SIGNS.map(g => set.indexOf(g));
 
@@ -671,8 +679,26 @@ function atlas(cw, ch) {
   view.gain = (cw < 9 ? .48 : .62) / (ink / word.length / cw / ch / 255);
 }
 
+// Фраза схована на світлій частині однієї з лап і їде разом з нею.
+// Коли лапа заходить за ялинку, фраза переходить на іншу, випадкову.
+const spot = { paw: -1, way: 1 };
+const facing = i => { const a = (paws[i * 8] + yaw) % (2 * Math.PI); return a > Math.PI ? a - 2 * Math.PI : a < -Math.PI ? a + 2 * Math.PI : a; };
+function hide(from, to) {               // межі кута: 0 — просто перед глядачем
+  const all = Array.from({ length: BULBS }, (_, i) => i).filter(i => { const a = facing(i) * spot.way; return a > from && a < to && i !== spot.paw; });
+  if (all.length) spot.paw = all[Math.floor(Math.random() * all.length)];
+}
+function phraseCell() {
+  if (spot.paw < 0) hide(-.8, .2);
+  if (facing(spot.paw) * spot.way > .85 || Math.abs(facing(spot.paw)) > 1.1) hide(-1.05, -.35);
+  const { S, cw, ch, cols, rows } = view, [, high, len, , lean, curl] = paws.slice(spot.paw * 8, spot.paw * 8 + 8), th = facing(spot.paw);
+  const bend = curl + 1e-3, a = lean - bend * .74, out = len * (Math.sin(lean) - Math.sin(a)) / bend + .012;   // та сама лапа, що в шейдері
+  const x = Math.sin(th) * out, y = high + len * (Math.cos(a) - Math.cos(lean)) / bend - .5, z = Math.cos(th) * out;
+  const c = Math.cos(.17), s = Math.sin(.17), w = 1 - (y * s + z * c) / 3.6, base = -.5 * c / (1 + .5 * s / 3.6);
+  return [Math.round(cols / 2 + x / w * S / cw - PHRASE.length / 2), Math.floor(rows - 4 - ((y * c - z * s) / w - base) * S / ch)];
+}
+
 function draw(t, yaw, clock, gust) {
-  const { W, H, S, cw, ch, cols, rows } = view, grown = Math.min(t, BLOW), gone = t - BLOW;
+  const { W, H, S, cw, ch, cols, rows } = view, grown = Math.min(t, blowAt), gone = t - blowAt;
   const into = (name, w, h) => { gl.bindFramebuffer(gl.FRAMEBUFFER, name ? tex[name].f : null); gl.viewport(0, 0, w ?? tex[name].w, h ?? tex[name].h); };
   const from = (unit, name, loc) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex[name].t); gl.uniform1i(loc, unit); };
   const full = () => { gl.bindVertexArray(buf.none); gl.drawArrays(gl.TRIANGLES, 0, 3); };
@@ -704,7 +730,9 @@ function draw(t, yaw, clock, gust) {
   gl.uniform2i(g.uGrid, cols, rows); gl.uniform2f(g.uCell, cw, ch); gl.uniform2f(g.uScreen, W, H); gl.uniform2f(g.uAtlas, tex.font.w, tex.font.h);
   gl.uniform2f(g.uOrigin, Math.round((W - gw) / 2), Math.round(foot * view.dpr) - (gh - below));
   gl.uniform1iv(g.uWord, word); gl.uniform1i(g.uLen, word.length); gl.uniform1iv(g.uSigns, signs);
-  gl.uniform1f(g.uGone, gone); gl.uniform1f(g.uClock, clock); gl.uniform1f(g.uGust, gust);
+  gl.uniform1f(g.uGone, Math.max(gone, -1)); gl.uniform1f(g.uClock, clock); gl.uniform1f(g.uGust, gust);
+  gl.uniform1i(g.uPhraseLen, hidden.length);
+  if (LOVE) { gl.uniform2i(g.uSpot, ...phraseCell()); gl.uniform1iv(g.uPhrase, hidden); }
   gl.uniform1i(g.uMode, 0); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, cols * rows);
   gl.uniform1i(g.uMode, 1); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, FLAKES);
   gl.disable(gl.BLEND);
@@ -727,6 +755,7 @@ function draw(t, yaw, clock, gust) {
 
 /* ═════════════ Час і керування ═════════════ */
 
+let blowAt = Infinity;                 // коли здули ялинку; поки не здули — ніколи
 let t = 0, clock = 0, sec = 0, yaw = 0, pull = 0, gust = 0, held = false, last = 0, slow = 0, stale = true, loop = 0, ready = false;
 
 function frame(now) {
@@ -736,25 +765,30 @@ function frame(now) {
   slow = slow * .97 + (dt > .030 ? .03 : 0);
   if (slow > .8 && quality > 1.25 && sec > 2) { quality = Math.max(1.25, view.dpr * .75); slow = 0; stale = true; }
   clock += dt; sec += dt; t += dt;
-  if (held && t > BLOW - 1.5 && t < BLOW) t = BLOW - 1.5;              // поки крутиш — не здуває
-  if (t >= CYCLE) t -= CYCLE;
+  if (t >= blowAt + REGROW) regrow();
   if (!held) {
-    const slowing = Math.min(1, Math.max(0, (BLOW + .2 - t) / 1.2));   // перед вітром обертання стихає
-    yaw += (t < BLOW ? SPIN * slowing : 0) * dt + pull * dt; pull *= Math.exp(-2.4 * dt);
+    const turn = (t < blowAt ? SPIN : 0) + pull;
+    yaw += turn * dt; pull *= Math.exp(-2.4 * dt); if (turn) spot.way = Math.sign(turn);
   }
-  gust += dt * (.006 + .20 * Math.exp(-(((t - BLOW - 1.1) / .9) ** 2)));
-  type(sec); showLine(t);
+  gust += dt * (.006 + .20 * Math.exp(-(((t - blowAt - 1.1) / .9) ** 2)));
+  type(sec); showLine(t >= blowAt ? 14 + t - blowAt : t < 5.8 ? t : 5.8 + (t - 5.8) % 8);
   if (stale) { stale = false; layout(); }
   foot += (rest - foot) * Math.min(1, dt * 6);
   draw(t, yaw, clock, gust);
 }
 const wake = () => { if (ready && !loop) { last = performance.now(); loop = requestAnimationFrame(frame); } };
 
-function toggleTree() {               // дотик: здути ялинку або виростити знову
-  if (t > 3 && t < BLOW) t = BLOW; else if (t >= BLOW + 1.5) t = 0;
+function regrow() { t = 0; blowAt = Infinity; hide(-1.05, .3); }
+function toggleTree() {               // два кліки: здути ялинку або виростити знову
+  if (t > 3 && t < blowAt) blowAt = t; else if (t >= blowAt + 1.5) regrow();
 }
 
-let px = 0, moved = 0;
+let px = 0, moved = 0, tap = null;
+function tapped(e) {
+  const twice = tap && e.timeStamp - tap.timeStamp < 450 && Math.hypot(e.clientX - tap.clientX, e.clientY - tap.clientY) < 40;
+  tap = twice ? null : e;
+  if (twice) toggleTree();
+}
 canvas.addEventListener('pointerdown', e => {
   held = true; px = e.clientX; moved = 0; pull = 0;
   canvas.classList.add('held'); canvas.setPointerCapture(e.pointerId);
@@ -762,12 +796,13 @@ canvas.addEventListener('pointerdown', e => {
 canvas.addEventListener('pointermove', e => {
   if (!held) return;
   const d = e.clientX - px; px = e.clientX; moved += Math.abs(d);
-  if (t < BLOW) { yaw += d * .009; pull = pull * .7 + d * .009 * 60 * .3; }
+  if (d) spot.way = Math.sign(d);
+  if (t < blowAt) { yaw += d * .009; pull = pull * .7 + d * .009 * 60 * .3; }
 });
 const release = e => {
   if (!held) return;
   held = false; canvas.classList.remove('held');
-  if (e.type === 'pointerup' && moved < 6) toggleTree();
+  if (e.type === 'pointerup' && moved < 10) tapped(e); else tap = null;
   pull = Math.max(-6, Math.min(6, pull));
 };
 canvas.addEventListener('pointerup', release);
@@ -800,6 +835,7 @@ function plainTree() {
     const w = 1 + 2 * Math.round((y % 9) * 1.15 + (y / 9 | 0) * 5 + 1);
     out += Array.from({ length: w }, (_, x) => WORD[(x + y * 3) % WORD.length]).join('') + '\n';
   }
+  if (LOVE) { const l = out.split('\n'), i = 24 + Math.floor(Math.random() * 18), k = (l[i].length - 12) / 2 | 0; l[i] = l[i].slice(0, k) + PHRASE + l[i].slice(k + 12); out = l.join('\n'); }
   pre.textContent = out + '█████\n█████';
   canvas.replaceWith(pre); type(99); showLine(1);
 }
