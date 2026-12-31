@@ -16,7 +16,9 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23ff4f8b' d='M16 5l6 8h-3l5 7h-3l5 8H5l6-8H8l5-7h-3z'/%3E%3Cpath fill='%23ffc24d' d='M16 0l1.5 3.2 3.5.4-2.6 2.4.7 3.5L16 7.8l-3.1 1.7.7-3.5L11 3.6l3.5-.4z'/%3E%3C/svg%3E">
 <style>
-  :root { color-scheme: dark; }
+  :root { color-scheme: dark; --hot: #ff4f8b; --soft: #ffb7ca; }
+  :root.violet { --hot: #a855f7; --soft: #d3bcff; }
+  .violet #lines .k { color: #a47cf0; }
   * { box-sizing: border-box; min-width: 0; margin: 0; }
   html, body { height: 100%; }
   body {
@@ -30,7 +32,7 @@
   #stage.held { cursor: grabbing; }
   #plain {
     position: absolute; inset: 0; display: grid; place-content: center; text-align: center;
-    font: 500 min(1.9vw, 1.25vh)/.95 Cells, ui-monospace, monospace; color: #ff4f8b; white-space: pre;
+    font: 500 min(1.9vw, 1.25vh)/.95 Cells, ui-monospace, monospace; color: var(--hot); white-space: pre;
   }
 
   /* Напис зверху */
@@ -41,7 +43,7 @@
   }
   #caret {
     display: inline-block; width: 2px; height: 1.02em; margin-left: .18em; vertical-align: -.17em;
-    background: #ffb7ca; animation: blink 1s steps(1) infinite;
+    background: var(--soft); animation: blink 1s steps(1) infinite;
   }
   @keyframes blink { 50% { opacity: 0; } }
 
@@ -61,7 +63,7 @@
   #code header i:nth-child(3) { background: #1ea62e; }
   #code header span { flex: 1; margin-left: 10px; overflow: hidden; white-space: nowrap; }
   button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
-  button:focus-visible { outline: 2px solid #ff4f8b; outline-offset: -4px; border-radius: 12px; }
+  button:focus-visible { outline: 2px solid var(--hot); outline-offset: -4px; border-radius: 12px; }
   #hide { width: 48px; height: 44px; display: grid; place-items: center; }
   #hide:hover, #show:hover { color: #ebe5e8; }
   #view { height: calc(var(--line) * var(--rows)); overflow: hidden; }
@@ -110,7 +112,9 @@
 const LINK  = wordsFromLink();
 const TITLE = LINK.words || document.getElementById('title').textContent.trim();
 const WORD  = TITLE.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '*') + '*';   // «з*новим*роком*»
-const LOVE  = LINK.love || 'love' in document.documentElement.dataset ? 'i love you' : '';   // фраза на другій ялинці
+const TREE  = LINK.tree || +document.documentElement.dataset.tree || 0;   // яка ялинка: 1 — зі схованою фразою, 2 — фіолетова, 3 — обидва
+const VIOLET = TREE > 1;
+const LOVE  = TREE & 1 ? 'i love you' : '';   // фраза, схована серед літер
 const PHRASE = LOVE && `*${LOVE.replace(/ /g, '*')}*`;          // «*i*love*you*»: так само, як решта слів
 const REGROW = 4;       // через скільки секунд після вітру ялинка виростає знову
 const SPIN  = 0.45;     // швидкість обертання, рад/с
@@ -120,9 +124,9 @@ function wordsFromLink() {
   try {
     const q = new URLSearchParams(location.search), code = q.get('tgWebAppStartParam') || q.get('v') || '';
     const bytes = Uint8Array.from(atob(code.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes), love = text[0] === '\x01';   // так бот позначає другу ялинку
-    return { love, words: [...text.slice(+love).replace(/\s+/g, ' ').trim()].slice(0, 60).join('') };
-  } catch { return { love: false, words: '' }; }
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes), mark = text.charCodeAt(0), tree = mark < 4 ? mark : 0;   // так бот каже, яка це ялинка
+    return { tree, words: [...text.slice(tree ? 1 : 0).replace(/\s+/g, ' ').trim()].slice(0, 60).join('') };
+  } catch { return { tree: 0, words: '' }; }
 }
 
 /* ═════════════ Telegram ═════════════ */
@@ -171,7 +175,7 @@ def render(screen, t):
                 if depth < zbuf[y][x]:
                     zbuf[y][x] = depth
                     ch = WORD[(x + y * 3) % len(WORD)]
-                    screen.put(x, y, ch, pink(shade(p)))
+                    screen.put(x, y, ch, ${VIOLET ? 'violet' : 'pink'}(shade(p)))
     screen.star(y=1.03, color="gold")
     screen.glow(radius=5, strength=0.55)
 
@@ -195,6 +199,7 @@ main()`;
 const CUES = [[0, 47], [.5, 7], [3.2, 13], [3.6, 15], [5.4, 18], [5.8, 20], [13.8, 33], [14, 35], [15.9, 40], [16.1, 42], [18, 47]];
 
 const $ = id => document.getElementById(id);
+document.documentElement.classList.toggle('violet', VIOLET);
 if (LOVE) { document.querySelector('#code span').textContent = 'yalynka1.py — main()'; $('show').textContent = 'yalynka1.py'; }
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -334,13 +339,17 @@ void paw(float u, float v, out vec3 p, out vec3 n) {
 }
 `;
 
+// Кольори ялинки від тіні до світла, вогник і сніжинки
+const [C0, C1, C2, C3, C4, C5, LAMP, FLAKE] = VIOLET
+  ? ['.028, .006, .052', '.21, .04, .37', '.56, .15, .92', '.74, .42, .97', '.87, .72, .96', '.95, .93, .99', '.70, .34, 1.', '.90, .85, 1.']
+  : ['.05, .006, .02', '.38, .03, .13', '.88, .10, .34', '.96, .37, .58', '.95, .70, .80', '.98, .93, .95', '1., .30, .56', '1., .84, .90'];
 const PINK = `
-vec3 pink(float s) {                   // темно-бордовий → малиновий → рожевий → білий
-  vec3 c = mix(vec3(.05, .006, .02), vec3(.38, .03, .13), smoothstep(.0, .24, s));
-  c = mix(c, vec3(.88, .10, .34), smoothstep(.20, .46, s));
-  c = mix(c, vec3(.96, .37, .58), smoothstep(.44, .64, s));
-  c = mix(c, vec3(.95, .70, .80), smoothstep(.60, .78, s));
-  return mix(c, vec3(.98, .93, .95), smoothstep(.74, .94, s));
+vec3 pink(float s) {                   // темно-бордовий → малиновий → рожевий → білий, або те саме у фіолетовому
+  vec3 c = mix(vec3(${C0}), vec3(${C1}), smoothstep(.0, .24, s));
+  c = mix(c, vec3(${C2}), smoothstep(.20, .46, s));
+  c = mix(c, vec3(${C3}), smoothstep(.44, .64, s));
+  c = mix(c, vec3(${C4}), smoothstep(.60, .78, s));
+  return mix(c, vec3(${C5}), smoothstep(.74, .94, s));
 }
 `;
 
@@ -377,7 +386,7 @@ void main() {
   float on = smoothstep(0., .25, uT - 2.6 - iA.y * 1.1);
   float tw = .5 + .5 * sin(uT * (1.6 + iB.w * 1.7) + iB.w * 47.);
   float k = fract(iB.w * 7.31);
-  vC = (k < .42 ? vec3(1., .78, .25) : k < .78 ? vec3(1., .93, .96) : vec3(1., .30, .56)) * mix(.55, 1., tw * tw);
+  vC = (k < .42 ? vec3(1., .78, .25) : k < .78 ? vec3(1., .93, .96) : vec3(${LAMP})) * mix(.55, 1., tw * tw);
   vQ = aUV; p.y -= .012;
   gl_Position = project(p, vZ);
   gl_Position.xy += aUV * .0175 * on * uView.xy;
@@ -498,7 +507,7 @@ void main() {
     size *= mix(.75, 1.5, near);
     glyph = uSigns[near > .16 ? 0 : 9];
     turn = r2 * 3. + uClock * (r1 - .5) * .8;
-    color = vec3(1., .84, .90) * mix(.16, .55, near) * (1. - covered * step(near, .75));
+    color = vec3(${FLAKE}) * mix(.16, .55, near) * (1. - covered * step(near, .75));
     if (color.r <= 0.) { gl_Position = vec4(2.); return; }
   }
 
@@ -546,7 +555,7 @@ void main() {
 /* ═════════════ Малювання ═════════════ */
 
 const canvas = $('stage');
-canvas.setAttribute('aria-label', `Ялинка, складена з літер «${TITLE}», світиться рожевим і білим${LOVE && `. На гілках напис «${LOVE}»`}`);
+canvas.setAttribute('aria-label', `Ялинка, складена з літер «${TITLE}», світиться ${VIOLET ? 'фіолетовим' : 'рожевим'} і білим${LOVE && `. На гілках напис «${LOVE}»`}`);
 let gl, P, buf, tex, view;            // контекст, програми, буфери, текстури, розміри
 let quality = 3;                      // найбільша щільність пікселів; падає на слабких телефонах
 
