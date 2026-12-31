@@ -110,21 +110,21 @@
 
 // Напис: з посилання (так бот передає особисте вітання) або той, що в <h1>
 const LINK  = wordsFromLink();
-const TITLE = LINK.words || document.getElementById('title').textContent.trim();
-const WORD  = TITLE.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '*') + '*';   // «з*новим*роком*»
-const TREE  = LINK.tree || +document.documentElement.dataset.tree || 0;   // яка ялинка: 1 — зі схованою фразою, 2 — фіолетова, 3 — обидва
-const VIOLET = TREE > 1;
+const TITLE = LINK.words || (LINK.tree > 3 ? 'for you' : document.getElementById('title').textContent.trim());
+const WORD  = TITLE.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '*').replace(/\*$/, '') + '*';   // «з*новим*роком*»
+const TREE  = LINK.tree || +document.documentElement.dataset.tree || 0;   // що показати: +1 — сховати фразу, +2 — фіолетове, +4 — квітка замість ялинки
+const VIOLET = !!(TREE & 2), FLOWER = !!(TREE & 4);
 const LOVE  = TREE & 1 ? 'i love you' : '';   // фраза, схована серед літер
 const PHRASE = LOVE && `*${LOVE.replace(/ /g, '*')}*`;          // «*i*love*you*»: так само, як решта слів
 const REGROW = 4;       // через скільки секунд після вітру ялинка виростає знову
 const SPIN  = 0.45;     // швидкість обертання, рад/с
-const FLAKES = 90;      // скільки сніжинок падає
+const FLAKES = FLOWER ? 0 : 90;      // скільки сніжинок падає
 
 function wordsFromLink() {
   try {
     const q = new URLSearchParams(location.search), code = q.get('tgWebAppStartParam') || q.get('v') || '';
     const bytes = Uint8Array.from(atob(code.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes), mark = text.charCodeAt(0), tree = mark < 4 ? mark : 0;   // так бот каже, яка це ялинка
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes), mark = text.charCodeAt(0), tree = mark < 8 ? mark : 0;   // так бот каже, яка це ялинка
     return { tree, words: [...text.slice(tree ? 1 : 0).replace(/\s+/g, ' ').trim()].slice(0, 60).join('') };
   } catch { return { tree: 0, words: '' }; }
 }
@@ -145,7 +145,55 @@ for (const [event, data] of [
 
 /* ═════════════ Вікно з кодом ═════════════ */
 
-const CODE = `import math
+const COLOR = VIOLET ? 'violet' : 'pink', NAME = (FLOWER ? 'kvitka' : 'yalynka') + (LOVE && '1') + '.py';
+const TAIL = `def dissolve(screen, t):
+    for p in screen.letters():
+        p.vx += wind(p.x, t) * dt
+        p.x += p.vx * dt
+        p.y += math.sin(t * 3 + p.phase) * 1.5 * dt
+        p.fade(1.9)
+
+def main():
+    screen = Screen(title="${TITLE}")
+    while screen.open:
+        t = screen.time
+        dissolve(screen, t) if screen.double_click else render(screen, t)
+        screen.flip(fps=60)
+
+main()`;
+const CODE = FLOWER ? `import math
+from screen import Screen, mix, ease, curl, rotate, along
+WORD = "${WORD}"${LOVE && `; LOVE = "${LOVE}"`}
+LAYERS = [(3, .17), (4, .24), (5, .31), (5, .38), (5, .44), (6, .50), (6, .54)]
+
+def petal(layer, i, u, v, bloom):
+    k, length = LAYERS[layer]
+    phi = 2 * math.pi * i / k + layer * 0.70
+    tilt = mix(0.06, 0.30 + layer * 0.21, ease(bloom))
+    a = tilt + curl(layer, bloom) * u * u
+    width = length * math.sin(math.pi * u) ** 0.75
+    return rotate(phi, along(u * length, a), v * width)
+
+def shade(normal, light=(-0.45, -0.70, 0.55)):
+    diffuse = max(0.0, dot(normal, light))
+    rim = (1 - abs(normal.y)) ** 2 * 0.35
+    return 0.10 + 0.78 * diffuse + rim
+
+def render(screen, t):
+    bloom = ease((t - 0.3) / 3.2)
+    zbuf = [[math.inf] * screen.cols for _ in range(screen.rows)]
+    for layer, (k, _) in enumerate(LAYERS):
+        for i in range(k):
+            for u, v in grid(26, 8):
+                p, n = petal(layer, i, u, v, bloom), normal(layer, i, u, v)
+                x, y, depth = project(p, yaw=t * ${SPIN})
+                if depth < zbuf[y][x]:
+                    zbuf[y][x] = depth
+                    ch = WORD[(x + y * 3) % len(WORD)]
+                    screen.put(x, y, ch, ${COLOR}(shade(n)))
+    screen.glow(radius=5, strength=0.55)
+
+${TAIL}` : `import math
 from screen import Screen, mix, back, rotate, along
 
 WORD = "${WORD}"${LOVE && `; LOVE = "${LOVE}"`}
@@ -175,32 +223,18 @@ def render(screen, t):
                 if depth < zbuf[y][x]:
                     zbuf[y][x] = depth
                     ch = WORD[(x + y * 3) % len(WORD)]
-                    screen.put(x, y, ch, ${VIOLET ? 'violet' : 'pink'}(shade(p)))
+                    screen.put(x, y, ch, ${COLOR}(shade(p)))
     screen.star(y=1.03, color="gold")
     screen.glow(radius=5, strength=0.55)
 
-def dissolve(screen, t):
-    for p in screen.letters():
-        p.vx += wind(p.x, t) * dt
-        p.x += p.vx * dt
-        p.y += math.sin(t * 3 + p.phase) * 1.5 * dt
-        p.fade(1.9)
-
-def main():
-    screen = Screen(title="${TITLE}")
-    while screen.open:
-        t = screen.time
-        dissolve(screen, t) if screen.double_click else render(screen, t)
-        screen.flip(fps=60)
-
-main()`;
+${TAIL}`;
 
 // Коли який рядок підсвічений: [секунда, номер рядка]
-const CUES = [[0, 47], [.5, 7], [3.2, 13], [3.6, 15], [5.4, 18], [5.8, 20], [13.8, 33], [14, 35], [15.9, 40], [16.1, 42], [18, 47]];
+const CUES = FLOWER ? [[0, 47], [.5, 6], [3.2, 12], [3.6, 14], [5.4, 17], [5.8, 19], [13.8, 31], [14, 33], [15.9, 38], [16.1, 40], [18, 45]] : [[0, 47], [.5, 7], [3.2, 13], [3.6, 15], [5.4, 18], [5.8, 20], [13.8, 33], [14, 35], [15.9, 40], [16.1, 42], [18, 47]];
 
 const $ = id => document.getElementById(id);
 document.documentElement.classList.toggle('violet', VIOLET);
-if (LOVE) { document.querySelector('#code span').textContent = 'yalynka1.py — main()'; $('show').textContent = 'yalynka1.py'; }
+document.querySelector('#code span').textContent = NAME + ' — main()'; $('show').textContent = NAME;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 const paint = src => src.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(
@@ -237,7 +271,7 @@ function type(sec) {
 /* ═════════════ Геометрія ялинки ═════════════ */
 
 // Яруси знизу догори. У кожному — кільце лап, а за ним друге, коротше, що закриває просвіти.
-const TIERS = 6, paws = [], behind = [];
+const TIERS = FLOWER ? 0 : 6, paws = [], behind = [];
 const GROW = 1.8;                                                     // за скільки секунд виростає стовбур
 for (let i = 0; i < TIERS; i++) {
   const f = i / (TIERS - 1), k = Math.round(9 - 4 * f), y = .385 + .585 * f ** .92;
@@ -254,7 +288,16 @@ for (let i = 0; i < TIERS; i++) {
       seed);
   }
 }
-const BULBS = paws.length / 8, PAWS = BULBS + behind.length / 8;
+// Квітка: сім шарів пелюсток, від закритої серединки до найширших, що звисають
+const LAYERS = [[3, .17], [4, .24], [5, .31], [5, .38], [5, .44], [6, .50], [6, .54]];
+if (FLOWER) LAYERS.forEach(([k, len], i) => {
+  for (let j = 0; j < k; j++) {
+    const seed = Math.abs(Math.sin(i * 12.9898 + j * 78.233 + 3) * 43758.5453) % 1;
+    paws.push(2 * Math.PI * j / k + i * .70 + (seed - .5) * .16, 0, len * (.96 + seed * .08), len * .40,
+      .24 + i * .185 + (seed - .5) * .07, .18 + i * .085, .25 + i * .24 + seed * .12, seed);
+  }
+});
+const PETALS = paws.length / 8, BULBS = FLOWER ? 5 : PETALS, PAWS = PETALS + behind.length / 8;
 paws.push(...behind);
 
 // Сітка однієї лапи: u — вздовж, v — впоперек
@@ -297,13 +340,15 @@ const HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
 `;
 
+const PITCH = FLOWER ? .84 : .17, MID = FLOWER ? -.09 : .5;              // квітку видно згори, ялинку — збоку
+
 // Спільне: камера, ріст, кольори
 const WORLD = HEAD + `
 uniform float uT, uYaw;
 uniform vec3 uView;
 uniform float uStar;
-const float PITCH = .17, CAM = 3.6, MID = .5;
-const vec3 LIGHT = normalize(vec3(-.52, .66, .54));
+const float PITCH = ${PITCH}, CAM = 3.6, MID = ${MID};
+const vec3 LIGHT = normalize(vec3(${FLOWER ? '-.62, .70, .22' : '-.52, .66, .54'}));
 
 float back(float x) { x = clamp(x, 0., 1.) - 1.; return 1. + x * x * (2.9 * x + 1.9); }
 float soft(float x) { x = 1. - clamp(x, 0., 1.); return 1. - x * x * x; }
@@ -320,7 +365,27 @@ vec4 project(vec3 p, out float depth) {
 `;
 
 // Одна лапа: з точки (u, v) робить точку в просторі та нормаль
-const PAW = `
+const PAW = FLOWER ? `
+layout(location = 1) in vec4 iA;   // напрямок, висота, довжина, півширина
+layout(location = 2) in vec4 iB;   // нахил, вигин, затримка, випадкове число
+
+vec3 petal(float u, float v, float g, float len, out vec3 inner) {
+  float a = mix(.06, iB.x, g) + iB.y * g * u * u, th = iA.x + uYaw;
+  float w = iA.w * (.2 + .8 * g) * pow(max(1. - pow(abs(u - .62) / (u < .62 ? .62 : .38), 2.3), 0.), .55);   // кругла пелюстка
+  vec2 up = vec2(-cos(a), sin(a));
+  vec2 c = u * len * vec2(sin(a), cos(a)) + up * (.10 * w * v * v + .012 * len * u * u * u * sin(v * 5. + iB.w * 40.));   // чаша і ледь хвилястий край
+  vec3 R = vec3(sin(th), 0., cos(th)), S = vec3(cos(th), 0., -sin(th));
+  inner = R * up.x + vec3(0., up.y, 0.);
+  return R * (c.x + .008) + S * v * w + vec3(0., iA.y + c.y, 0.);
+}
+void paw(float u, float v, out vec3 p, out vec3 n) {
+  float g = back((uT - iB.z) / 1.7), len = iA.z * (.08 + .92 * g) * smoothstep(0., .25, uT - iB.z);
+  vec3 inner, skip; p = petal(u, v, g, len, inner);
+  float q = clamp(u, .04, .94);
+  n = cross(petal(q + .02, v, g, len, skip) - petal(q - .02, v, g, len, skip), petal(q, v + .05, g, len, skip) - petal(q, v - .05, g, len, skip));
+  n = normalize(n * sign(dot(n, inner) + 1e-9) + inner * 1e-6);
+}
+` : `
 layout(location = 1) in vec4 iA;   // напрямок, висота, довжина, півширина
 layout(location = 2) in vec4 iB;   // нахил, вигин, затримка, випадкове число
 
@@ -355,13 +420,13 @@ vec3 pink(float s) {                   // темно-бордовий → мал
 
 const PAW_V = WORLD + PAW + `
 layout(location = 0) in vec2 aUV;
-out vec3 vN; out vec2 vUV; out float vSeed, vZ;
+out vec3 vN; out vec2 vUV; out float vSeed, vZ, vLen;
 void main() {
   vec3 p; paw(aUV.x, aUV.y, p, vN);
-  gl_Position = project(p, vZ); vUV = aUV; vSeed = iB.w;
+  gl_Position = project(p, vZ); vUV = aUV; vSeed = iB.w; vLen = iA.z;
 }`;
 const PAW_F = WORLD + PINK + `
-in vec3 vN; in vec2 vUV; in float vSeed, vZ; out vec4 o;
+in vec3 vN; in vec2 vUV; in float vSeed, vZ, vLen; out vec4 o;
 void main() {
   vec3 n = normalize(vN);
   float under = step(dot(n, vec3(0., sin(PITCH), cos(PITCH))), 0.);
@@ -374,6 +439,12 @@ void main() {
   s *= mix(.10, 1., smoothstep(.34, .80, vUV.x));                 // тінь від верхнього ярусу
   s *= mix(.35, 1., smoothstep(1., .72, abs(vUV.y)));             // темний край
   s *= 1. - .62 * under;
+${FLOWER ? `
+  float ring = clamp((vLen - .17) / .37, 0., 1.);                 // 0 — серединка, 1 — зовнішні пелюстки
+  s = .08 + .67 * pow(d, 1.35) * (1. - .20 * under) + .08 * fill + (vSeed - .5) * .20 + .03 * sin(vUV.x * 8. + vSeed * 40. + uT * .8);
+  s *= mix(.35, 1., smoothstep(.10, .60, vUV.x)) * mix(.40, 1., smoothstep(0., .45, ring));
+  float edge = max(abs(vUV.y), smoothstep(.80, 1., vUV.x));
+  s *= mix(.04, 1., smoothstep(1., .74, edge));                   // темний край відділяє пелюстки одну від одної` : ''}
   o = vec4(pink(s), vZ);
 }`;
 
@@ -382,14 +453,14 @@ const BULB_V = WORLD + PAW + `
 layout(location = 0) in vec2 aUV;
 out vec2 vQ; out vec3 vC; out float vZ;
 void main() {
-  vec3 p, n; paw(.93, 0., p, n);
+  vec3 p, n; ${FLOWER ? 'float th = iB.w * 40. + uYaw; p = vec3(sin(th) * .035, .13 + iB.w * .03, cos(th) * .035);   // золоті тичинки' : 'paw(.93, 0., p, n);'}
   float on = smoothstep(0., .25, uT - 2.6 - iA.y * 1.1);
   float tw = .5 + .5 * sin(uT * (1.6 + iB.w * 1.7) + iB.w * 47.);
   float k = fract(iB.w * 7.31);
-  vC = (k < .42 ? vec3(1., .78, .25) : k < .78 ? vec3(1., .93, .96) : vec3(${LAMP})) * mix(.55, 1., tw * tw);
+  vC = (${FLOWER ? 'true' : 'k < .42'} ? vec3(1., .78, .25) : k < .78 ? vec3(1., .93, .96) : vec3(${LAMP})) * mix(.55, 1., tw * tw);
   vQ = aUV; p.y -= .012;
   gl_Position = project(p, vZ);
-  gl_Position.xy += aUV * .0175 * on * uView.xy;
+  gl_Position.xy += aUV * ${FLOWER ? '.009' : '.0175'} * on * uView.xy;
   gl_Position.z -= .03; vZ = min(vZ + .03, 1.);
 }`;
 const BULB_F = HEAD + `
@@ -440,7 +511,7 @@ void main() {
     vec4 g = texelFetch(uG, q, 0);
     if (g.a == 0.) continue;
     float hid = 0.;
-    for (int k = 0; k < 8; k++) hid += clamp((texelFetch(uG, clamp(q + AROUND[k], ivec2(0), top), 0).a - g.a - .022) * 16., 0., 1.);
+    for (int k = 0; k < 8; k++) hid += clamp((texelFetch(uG, clamp(q + AROUND[k], ivec2(0), top), 0).a - g.a - ${FLOWER ? '.012) * 34.' : '.022) * 16.'}, 0., 1.);
     float dim = 0.;
     for (int k = 0; k < 5; k++) dim += clamp((texelFetch(uG, clamp(q + SHADE[k], ivec2(0), top), 0).a - g.a - .022) * 12., 0., 1.);
     sum += g.rgb * (1. - .90 * min(hid / 2.4, 1.)) * (1. - .14 * dim);
@@ -555,7 +626,7 @@ void main() {
 /* ═════════════ Малювання ═════════════ */
 
 const canvas = $('stage');
-canvas.setAttribute('aria-label', `Ялинка, складена з літер «${TITLE}», світиться ${VIOLET ? 'фіолетовим' : 'рожевим'} і білим${LOVE && `. На гілках напис «${LOVE}»`}`);
+canvas.setAttribute('aria-label', `${FLOWER ? 'Квітка' : 'Ялинка'}, складена з літер «${TITLE}», світиться ${VIOLET ? 'фіолетовим' : 'рожевим'} і білим${LOVE && `. На гілках напис «${LOVE}»`}`);
 let gl, P, buf, tex, view;            // контекст, програми, буфери, текстури, розміри
 let quality = 3;                      // найбільша щільність пікселів; падає на слабких телефонах
 
@@ -637,12 +708,14 @@ function layout() {
   const floor = low ? cssH * .95 : box.offsetTop, end = cssH * .93;
   const size = tall => Math.max(60, Math.min((floor - top) / tall, cssW * .955 / .92)) * dpr;
   const star = Math.min(1.45, Math.max(1, 5.2 * Math.max(size(1.11) / 70, 11) / size(1.11) / .074));
-  const tall = .985 + .125 * star, S = size(tall);                    // S — висота ялинки, пікселів екрана
+  const tall = .985 + .125 * star; let S = size(tall);                    // S — висота ялинки, пікселів екрана
   const spare = Math.max(0, end - top - S / dpr * tall);
   rest = open || low ? floor : end - spare * .42;
+  if (FLOWER) S = Math.max(60, Math.min((floor - top) * .98, cssW * .93)) * dpr;            // для квітки S — діаметр, foot — її центр
+  if (FLOWER) rest = low || open ? (top + floor) / 2 : top + (end - top) * .47;
   if (foot === null) foot = rest;
-  const ch = Math.max(Math.round(S / 70), Math.min(11, Math.round(S / 34))), cw = Math.max(4, Math.round(ch * .654));
-  const cols = Math.ceil(S * 1.10 / cw / 2) * 2, rows = Math.ceil(S * 1.24 / ch);
+  const ch = Math.max(Math.round(S / (FLOWER ? 60 : 70)), Math.min(11, Math.round(S / 34))), cw = Math.max(4, Math.round(ch * .654));
+  const cols = Math.ceil(S * (FLOWER ? 1.2 : 1.10) / cw / 2) * 2, rows = Math.ceil(S * (FLOWER ? 1.2 : 1.24) / ch / 2) * 2;
   view = { W, H, S, cw, ch, cols, rows, dpr, star };
 
   target('g', cols * 4, rows * 6, { smooth: false, depth: true });
@@ -693,17 +766,18 @@ function atlas(cw, ch) {
 const spot = { paw: -1, way: 1 };
 const facing = i => { const a = (paws[i * 8] + yaw) % (2 * Math.PI); return a > Math.PI ? a - 2 * Math.PI : a < -Math.PI ? a + 2 * Math.PI : a; };
 function hide(from, to) {               // межі кута: 0 — просто перед глядачем
-  const all = Array.from({ length: BULBS }, (_, i) => i).filter(i => { const a = facing(i) * spot.way; return a > from && a < to && i !== spot.paw; });
+  const all = Array.from({ length: PETALS }, (_, i) => i).filter(i => { if (FLOWER && i < 12) return false; const a = facing(i) * spot.way; return a > from && a < to && i !== spot.paw; });
   if (all.length) spot.paw = all[Math.floor(Math.random() * all.length)];
 }
 function phraseCell() {
   if (spot.paw < 0) hide(-.8, .2);
   if (facing(spot.paw) * spot.way > .85 || Math.abs(facing(spot.paw)) > 1.1) hide(-1.05, -.35);
   const { S, cw, ch, cols, rows } = view, [, high, len, , lean, curl] = paws.slice(spot.paw * 8, spot.paw * 8 + 8), th = facing(spot.paw);
-  const bend = curl + 1e-3, a = lean - bend * .74, out = len * (Math.sin(lean) - Math.sin(a)) / bend + .012;   // та сама лапа, що в шейдері
-  const x = Math.sin(th) * out, y = high + len * (Math.cos(a) - Math.cos(lean)) / bend - .5, z = Math.cos(th) * out;
-  const c = Math.cos(.17), s = Math.sin(.17), w = 1 - (y * s + z * c) / 3.6, base = -.5 * c / (1 + .5 * s / 3.6);
-  return [Math.round(cols / 2 + x / w * S / cw - PHRASE.length / 2), Math.floor(rows - 4 - ((y * c - z * s) / w - base) * S / ch)];
+  const bend = curl + 1e-3, a = FLOWER ? lean + curl * .74 : lean - bend * .74;                                 // та сама лапа (пелюстка), що в шейдері
+  const out = FLOWER ? .86 * len * Math.sin(a) : len * (Math.sin(lean) - Math.sin(a)) / bend + .012;
+  const x = Math.sin(th) * out, y = high + (FLOWER ? .86 * len * Math.cos(a) : len * (Math.cos(a) - Math.cos(lean)) / bend) - MID, z = Math.cos(th) * out;
+  const c = Math.cos(PITCH), s = Math.sin(PITCH), w = 1 - (y * s + z * c) / 3.6, base = -.5 * c / (1 + .5 * s / 3.6), up = (y * c - z * s) / w;
+  return [Math.round(cols / 2 + x / w * S / cw - PHRASE.length / 2), Math.floor(FLOWER ? rows / 2 - up * S / ch : rows - 4 - (up - base) * S / ch)];
 }
 
 function draw(t, yaw, clock, gust) {
@@ -716,10 +790,10 @@ function draw(t, yaw, clock, gust) {
   into('g');
   gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST);
   gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-  const gw = cols * cw, gh = rows * ch, below = ch * 4;               // below — запас під підніжжям
-  const c = Math.cos(.17), s = Math.sin(.17), base = -.5 * c / (1 + .5 * s / 3.6);
+  const gw = cols * cw, gh = rows * ch, below = FLOWER ? gh / 2 : ch * 4;   // below — запас під підніжжям
+  const c = Math.cos(.17), s = Math.sin(.17), base = FLOWER ? 0 : -.5 * c / (1 + .5 * s / 3.6);
   const uView = [2 * S / gw, 2 * S / gh, 2 * (below - base * S) / gh - 1];
-  for (const [name, vao, n, count, mode] of [['solid', buf.solid, solid.length / 7, 1, gl.TRIANGLES], ['paw', buf.paw, grid.length / 2, PAWS, gl.TRIANGLES], ['bulb', buf.bulb, 4, BULBS, gl.TRIANGLE_STRIP]]) {
+  for (const [name, vao, n, count, mode] of [['solid', buf.solid, solid.length / 7, FLOWER ? 0 : 1, gl.TRIANGLES], ['paw', buf.paw, grid.length / 2, PAWS, gl.TRIANGLES], ['bulb', buf.bulb, 4, BULBS, gl.TRIANGLE_STRIP]]) {
     const q = P[name];
     gl.useProgram(q.p); gl.bindVertexArray(vao);
     gl.uniform1f(q.u.uT, grown); gl.uniform1f(q.u.uYaw, yaw); gl.uniform3fv(q.u.uView, uView); gl.uniform1f(q.u.uStar ?? null, view.star);
@@ -758,7 +832,7 @@ function draw(t, yaw, clock, gust) {
   into(null, W, H);
   const q = P.final; gl.useProgram(q.p);
   from(0, 'scene', q.u.uScene); from(1, 'glow2', q.u.uGlow); from(2, 'aura2', q.u.uAura);
-  gl.uniform2f(q.u.uScreen, W, H); gl.uniform1f(q.u.uGain, view.gain); gl.uniform1f(q.u.uFlash, calm.matches ? 0 : .9 * Math.exp(-(((t - 2.62) / .22) ** 2)));
+  gl.uniform2f(q.u.uScreen, W, H); gl.uniform1f(q.u.uGain, view.gain); gl.uniform1f(q.u.uFlash, calm.matches || FLOWER ? 0 : .9 * Math.exp(-(((t - 2.62) / .22) ** 2)));
   full();
 }
 
@@ -839,13 +913,13 @@ new ResizeObserver(() => { stale = true; litLine = 0; document.querySelector('#l
 // Якщо відеокарта недоступна, показуємо просту текстову ялинку
 function plainTree() {
   const pre = document.createElement('pre'); pre.id = 'plain'; pre.setAttribute('aria-hidden', 'true');
-  let out = '★\n';
+  let out = FLOWER ? '' : '★\n';
   for (let y = 0; y < 44; y++) {
-    const w = 1 + 2 * Math.round((y % 9) * 1.15 + (y / 9 | 0) * 5 + 1);
+    const w = 1 + 2 * Math.round(FLOWER ? 34 * Math.sqrt(1 - ((y - 21.5) / 22) ** 2) * (.88 + .12 * Math.cos(y * .9)) : (y % 9) * 1.15 + (y / 9 | 0) * 5 + 1);
     out += Array.from({ length: w }, (_, x) => WORD[(x + y * 3) % WORD.length]).join('') + '\n';
   }
   if (LOVE) { const l = out.split('\n'), i = 24 + Math.floor(Math.random() * 18), k = (l[i].length - 12) / 2 | 0; l[i] = l[i].slice(0, k) + PHRASE + l[i].slice(k + 12); out = l.join('\n'); }
-  pre.textContent = out + '█████\n█████';
+  pre.textContent = FLOWER ? out : out + '█████\n█████';
   canvas.replaceWith(pre); type(99); showLine(1);
 }
 
